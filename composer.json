@@ -1,0 +1,66 @@
+{
+ "name": "emam/whatsapp-manager",
+ "description": "A framework-agnostic PHP package for WhatsApp integration. Supports multiple drivers (Official Meta, Textly, Ultramsg, WaPilot), dynamic configuration, webhooks, and unified messaging API.",
+ "type": "library",
+ "keywords": [
+  "whatsapp",
+  "php",
+  "sdk",
+  "api",
+  "messaging",
+  "meta",
+  "business",
+  "driver",
+  "manager",
+  "framework-agnostic"
+ ],
+ "require": {
+  "php": "^8.1",
+  "guzzlehttp/guzzle": "^7.10"
+ },
+ "require-dev": {
+  "pestphp/pest": "^2.0 || ^3.0",
+  "phpstan/phpstan": "^1.10",
+  "friendsofphp/php-cs-fixer": "^3.0"
+ },
+ "license": "MIT",
+ "autoload": {
+  "psr-4": {
+   "Emam\\WhatsappManager\\": "src/"
+  }
+ },
+ "bin": [
+  "bin/publish.php"
+ ],
+ "authors": [
+  {
+   "name": "Hamada Emam",
+   "email": "hamada.emam.tech@gmail.com",
+   "role": "Developer"
+  }
+ ],
+ "support": {
+  "issues": "https://github.com/emam/whatsapp-manager/issues",
+  "source": "https://github.com/emam/whatsapp-manager"
+ },
+ "minimum-stability": "stable",
+ "prefer-stable": true,
+ "scripts": {
+  "test": "pest",
+  "test:cov": "pest --coverage",
+  "lint": "phpstan analyse src",
+  "cs": "php-cs-fixer fix --diff --dry-run",
+  "cs:fix": "php-cs-fixer fix",
+  "check": [
+   "@cs",
+   "@lint",
+   "@test"
+  ]
+ },
+ "config": {
+  "allow-plugins": {
+   "pestphp/pest-plugin": true
+  },
+  "sort-packages": true
+ }
+}

@@ -1,0 +1,13 @@
+/vendor
+/node_modules
+/build
+/coverage
+/.phpunit.cache
+/.php-cs-fixer.cache
+/composer.lock
+.env
+.DS_Store
+.idea
+.vscode
+/test_config_*.json
+/whatsapp_test_project_*
