@@ -7,8 +7,9 @@ namespace Emam\WhatsappManager\Drivers;
 use Emam\WhatsappManager\Exceptions\WhatsappException;
 use Emam\WhatsappManager\Messages\WhatsappMessage;
 use Emam\WhatsappManager\Support\ProviderConfig;
+use Emam\WhatsappManager\Templates\TemplateService;
 
-class OfficialDriver extends AbstractDriver
+class OfficialDriver extends AbstractDriver implements TemplateService
 {
     /**
      * Send a message via Official WhatsApp API (Meta).
@@ -29,19 +30,82 @@ class OfficialDriver extends AbstractDriver
             'to' => $to,
         ];
 
-        if ($message->getType() === 'text') {
-            $payload['type'] = 'text';
-            $payload['text'] = ['body' => $message->getText()];
-        } elseif ($message->getType() === 'template') {
-            $payload['type'] = 'template';
-            $payload['template'] = [
-                'name' => $message->getTemplateName(),
-                'language' => ['code' => $message->getTemplateLanguage()],
-                'components' => $message->getTemplateComponents(),
-            ];
-        } elseif ($message->getType() === 'interactive') {
-            $payload['type'] = 'interactive';
-            $payload['interactive'] = $message->getInteractiveData();
+        // Handle Context (Reply)
+        if ($message->getContextMessageId()) {
+            $payload['context'] = ['message_id' => $message->getContextMessageId()];
+        }
+
+        switch ($message->getType()) {
+            case WhatsappMessage::TYPE_TEXT:
+                $payload['type'] = 'text';
+                $payload['text'] = ['body' => $message->getText()];
+                if ($message->getRaw()['preview_url'] ?? false) {
+                    $payload['text']['preview_url'] = true;
+                }
+                break;
+
+            case WhatsappMessage::TYPE_TEMPLATE:
+                $payload['type'] = 'template';
+                $payload['template'] = [
+                    'name' => $message->getTemplateName(),
+                    'language' => ['code' => $message->getTemplateLanguage()],
+                    'components' => $message->getTemplateComponents(),
+                ];
+                break;
+
+            case WhatsappMessage::TYPE_INTERACTIVE:
+                $payload['type'] = 'interactive';
+                $payload['interactive'] = $message->getInteractiveData();
+                break;
+
+            case WhatsappMessage::TYPE_IMAGE:
+            case WhatsappMessage::TYPE_AUDIO:
+            case WhatsappMessage::TYPE_VIDEO:
+            case WhatsappMessage::TYPE_DOCUMENT:
+            case WhatsappMessage::TYPE_STICKER:
+                $type = $message->getType();
+                $payload['type'] = $type;
+                $mediaData = [];
+
+                if ($message->getMediaId()) {
+                    $mediaData['id'] = $message->getMediaId();
+                } elseif ($message->getMediaUrl()) {
+                    $mediaData['link'] = $message->getMediaUrl();
+                }
+
+                if ($message->getCaption()) {
+                    $mediaData['caption'] = $message->getCaption();
+                }
+
+                if ($message->getFilename() && $type === WhatsappMessage::TYPE_DOCUMENT) {
+                    $mediaData['filename'] = $message->getFilename();
+                }
+
+                $payload[$type] = $mediaData;
+                break;
+
+            case WhatsappMessage::TYPE_LOCATION:
+                $payload['type'] = 'location';
+                $payload['location'] = [
+                    'latitude' => $message->getLatitude(),
+                    'longitude' => $message->getLongitude(),
+                    'name' => $message->getLocationName(),
+                    'address' => $message->getLocationAddress(),
+                ];
+                break;
+
+            case WhatsappMessage::TYPE_CONTACTS:
+                $payload['type'] = 'contacts';
+                $payload['contacts'] = $message->getContactsData();
+                break;
+
+            case WhatsappMessage::TYPE_REACTION:
+                $payload['type'] = 'reaction';
+                $payload['reaction'] = [
+                    'message_id' => $message->getReactionMessageId(),
+                    'emoji' => $message->getReactionEmoji(),
+                ];
+                break;
         }
 
         // Merge raw overrides if any
@@ -180,5 +244,210 @@ class OfficialDriver extends AbstractDriver
             'body' => $body,
             'raw' => $payload,
         ];
+    }
+
+    /**
+     * Upload media to WhatsApp servers.
+     *
+     * @param string $filePath Absolute path to the file
+     * @param string $type Media type (image, video, audio, document, sticker)
+     * @return array Response body containing 'id'
+     * @throws WhatsappException
+     */
+    public function uploadMedia(string $filePath, string $type = 'image'): array
+    {
+        if (!file_exists($filePath)) {
+            throw new WhatsappException("File not found: {$filePath}");
+        }
+
+        $baseUrl = ProviderConfig::getBaseUrl('official');
+        $url = "{$baseUrl}/{$this->getConfigValue('phone_number_id')}/media";
+
+        try {
+            $response = $this->client->request('POST', $url, [
+                'headers' => [
+                    'Authorization' => 'Bearer ' . $this->getConfigValue('token'),
+                ],
+                'multipart' => [
+                    [
+                        'name' => 'file',
+                        'contents' => fopen($filePath, 'r'),
+                        'filename' => basename($filePath),
+                    ],
+                    [
+                        'name' => 'type',
+                        'contents' => $type,
+                    ],
+                    [
+                        'name' => 'messaging_product',
+                        'contents' => 'whatsapp',
+                    ],
+                ],
+            ]);
+
+            $body = json_decode($response->getBody()->getContents(), true);
+
+            if (isset($body['error'])) {
+                throw new WhatsappException("Media Upload Error: " . json_encode($body['error']));
+            }
+
+            return $body;
+        } catch (\Exception $e) {
+            throw new WhatsappException("Failed to upload media: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * Download media from WhatsApp servers.
+     *
+     * @param string $mediaId ID of the media to download
+     * @return string Binary content of the file
+     * @throws WhatsappException
+     */
+    public function downloadMedia(string $mediaId): string
+    {
+        $baseUrl = ProviderConfig::getBaseUrl('official');
+
+        try {
+            // 1. Get Media URL
+            $url = "{$baseUrl}/{$mediaId}";
+            $response = $this->get($url, [
+                'Authorization' => 'Bearer ' . $this->getConfigValue('token'),
+            ]);
+
+            $body = json_decode($response->getBody()->getContents(), true);
+
+            if (isset($body['error'])) {
+                throw new WhatsappException("Media Info Error: " . json_encode($body['error']));
+            }
+
+            if (!isset($body['url'])) {
+                throw new WhatsappException("Media URL not found in response");
+            }
+
+            // 2. Download Media
+            $mediaUrl = $body['url'];
+            $mediaResponse = $this->client->request('GET', $mediaUrl, [
+                'headers' => [
+                    'Authorization' => 'Bearer ' . $this->getConfigValue('token'),
+                ],
+            ]);
+
+            return $mediaResponse->getBody()->getContents();
+        } catch (\Exception $e) {
+            throw new WhatsappException("Failed to download media: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    // TemplateService Implementation
+
+    /**
+     * {@inheritDoc}
+     */
+    public function getTemplates(int $limit = 100): array
+    {
+        $wabaId = $this->getWabaId();
+        $baseUrl = ProviderConfig::getBaseUrl('official');
+        $url = "{$baseUrl}/{$wabaId}/message_templates";
+
+        try {
+            $response = $this->get($url, [
+                'Authorization' => 'Bearer ' . $this->getConfigValue('token'),
+                'limit' => $limit,
+            ]);
+
+            $body = json_decode($response->getBody()->getContents(), true);
+
+            if (isset($body['error'])) {
+                throw new WhatsappException("Get Templates Error: " . json_encode($body['error']));
+            }
+
+            return $body['data'] ?? [];
+        } catch (\Exception $e) {
+            throw new WhatsappException("Failed to get templates: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function createTemplate(string $name, string $category, string $language, array $components): array
+    {
+        $wabaId = $this->getWabaId();
+        $baseUrl = ProviderConfig::getBaseUrl('official');
+        $url = "{$baseUrl}/{$wabaId}/message_templates";
+
+        $payload = [
+            'name' => $name,
+            'category' => $category,
+            'language' => $language,
+            'components' => $components,
+        ];
+
+        try {
+            $response = $this->post($url, $payload, [
+                'Authorization' => 'Bearer ' . $this->getConfigValue('token'),
+            ]);
+
+            $body = json_decode($response->getBody()->getContents(), true);
+
+            if (isset($body['error'])) {
+                throw new WhatsappException("Create Template Error: " . json_encode($body['error']));
+            }
+
+            return $body;
+        } catch (\Exception $e) {
+            throw new WhatsappException("Failed to create template: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function deleteTemplate(string $name): bool
+    {
+        $wabaId = $this->getWabaId();
+        $baseUrl = ProviderConfig::getBaseUrl('official');
+        $url = "{$baseUrl}/{$wabaId}/message_templates";
+
+        try {
+            // Deleting requires name and hsm_id (or just name via query param usually)
+            // Meta API uses DELETE /<WABA_ID>/message_templates?name=<NAME>
+            $response = $this->client->request('DELETE', $url, [
+                'headers' => [
+                    'Authorization' => 'Bearer ' . $this->getConfigValue('token'),
+                ],
+                'query' => [
+                    'name' => $name,
+                ],
+            ]);
+
+            $body = json_decode($response->getBody()->getContents(), true);
+
+            if (isset($body['error'])) {
+                throw new WhatsappException("Delete Template Error: " . json_encode($body['error']));
+            }
+
+            return isset($body['success']) && $body['success'];
+        } catch (\Exception $e) {
+            throw new WhatsappException("Failed to delete template: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * Get WhatsApp Business Account ID.
+     * 
+     * @return string
+     * @throws WhatsappException
+     */
+    protected function getWabaId(): string
+    {
+        $wabaId = $this->getConfigValue('business_account_id');
+
+        if (empty($wabaId)) {
+            throw new WhatsappException("Configuration 'business_account_id' is required for template management.");
+        }
+
+        return (string) $wabaId;
     }
 }

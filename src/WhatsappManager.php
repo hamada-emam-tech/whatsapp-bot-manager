@@ -33,9 +33,7 @@ class WhatsappManager
     /**
      * @param array $config The configuration array for all drivers.
      */
-    public function __construct(protected array $config)
-    {
-    }
+    public function __construct(protected array $config) {}
 
     /**
      * Get the default driver name.
@@ -130,6 +128,26 @@ class WhatsappManager
         $this->customCreators[$driver] = $callback;
 
         return $this;
+    }
+
+    /**
+     * Create a button message builder.
+     * 
+     * @param string|null $phoneNumberId Optional phone number ID (for Official driver)
+     */
+    public function sendButtonMessage(?string $phoneNumberId = null): Builders\ButtonMessageBuilder
+    {
+        return new Builders\ButtonMessageBuilder($this, $phoneNumberId ?? '');
+    }
+
+    /**
+     * Create a list message builder.
+     * 
+     * @param string|null $phoneNumberId Optional phone number ID (for Official driver)
+     */
+    public function sendListMessage(?string $phoneNumberId = null): Builders\ListMessageBuilder
+    {
+        return new Builders\ListMessageBuilder($this, $phoneNumberId ?? '');
     }
 
     /**

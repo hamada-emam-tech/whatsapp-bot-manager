@@ -87,11 +87,114 @@ $response = $manager->driver()->send('+1234567890',
     WhatsappMessage::create('Hello from WhatsApp Manager!')
 );
 
-// 4. Send Template Message (Official Driver)
+// 4. Send Media Message (Image)
+$message = WhatsappMessage::create()
+    ->image('https://example.com/image.png', 'Check this out!');
+$manager->driver()->send('+1234567890', $message);
+
+// 5. Send Location
+$message = WhatsappMessage::create()
+    ->location(25.2048, 55.2708, 'Burj Khalifa', '1 Sheikh Mohammed bin Rashid Blvd');
+$manager->driver()->send('+1234567890', $message);
+
+// 6. Upload Media & Send
+$driver = $manager->driver('official');
+$upload = $driver->uploadMedia('/path/to/image.jpg', 'image');
+$mediaId = $upload['id'];
+
+$message = WhatsappMessage::create()
+    ->image($mediaId, 'Uploaded image');
+$driver->send('+1234567890', $message);
+
+// 7. Reply to Message
+$message = WhatsappMessage::create('This is a reply')
+    ->reply('wamid.HBg...');
+$manager->driver()->send('+1234567890', $message);
+
+// 8. Send Template Message (Official Driver)
 $message = WhatsappMessage::create()
     ->template('hello_world', 'en_US');
 
 $manager->driver('official')->send('+1234567890', $message);
+
+// 9. Send Interactive Button Message
+$manager->sendButtonMessage('123456')
+    ->to('+1234567890')
+    ->withBody('Do you confirm your appointment for tomorrow at 3 PM?')
+    ->addButton('confirm', '✅ Confirm')
+    ->addButton('reschedule', '🔄 Reschedule')
+    ->addButton('cancel', '❌ Cancel')
+    ->withFooter('Please select an option')
+    ->send();
+
+// 10. Send Interactive List Message
+$manager->sendListMessage('123456')
+    ->to('+1234567890')
+    ->withButtonText('View Products')
+    ->withBody('Our featured products:')
+    ->withHeader('Digital Catalog')
+    ->startSection('Laptops')
+        ->addRow('laptop-pro', 'MacBook Pro', '16" - 32GB RAM - 1TB SSD')
+        ->addRow('laptop-air', 'MacBook Air', '13" - M2 Chip - 8GB RAM')
+    ->endSection()
+    ->startSection('Smartphones')
+        ->addRow('iphone-15', 'iPhone 15 Pro', '48MP Camera - 5G')
+        ->addRow('samsung-s23', 'Samsung S23', '120Hz AMOLED Display')
+    ->endSection()
+    ->send();
+```
+
+## 🛠️ Advanced Usage
+
+### Template Management
+
+```php
+// Get all templates
+$templates = $manager->driver('official')->getTemplates(100);
+
+// Create a template
+$template = $manager->driver('official')->createTemplate(
+    'order_confirmation',
+    'UTILITY',
+    'en_US',
+    [
+        ['type' => 'BODY', 'text' => 'Your order {{1}} has been confirmed.']
+    ]
+);
+
+// Delete a template
+$manager->driver('official')->deleteTemplate('order_confirmation');
+```
+
+### Template Builder (Fluent API)
+
+```php
+use Emam\WhatsappManager\Templates\TemplateBuilder;
+
+$driver = $manager->driver('official');
+
+// Create a complete template with fluent API
+$template = TemplateBuilder::create($driver)
+    ->utility()
+    ->name('order_confirmation')
+    ->language('en_US')
+    ->header('Order Confirmed', 'text')
+    ->body('Your order {{1}} has been confirmed. Delivery: {{2}}')
+    ->footer('Thank you for your order!')
+    ->quickReplyButton('Track Order')
+    ->quickReplyButton('Contact Support')
+    ->build();
+
+// Marketing template with image
+$template = TemplateBuilder::create($driver)
+    ->marketing()
+    ->name('summer_sale')
+    ->language('en_US')
+    ->header('', 'image')  // Image header
+    ->body('Summer Sale! Get {{1}}% off. Use code: {{2}}')
+    ->footer('Valid until end of month')
+    ->urlButton('Shop Now', 'https://example.com/sale')
+    ->build();
 ```
 
 ### Handling Webhooks
@@ -161,6 +264,54 @@ Run the test suite:
 ```bash
 composer test
 ```
+
+## 🔌 Adding Custom Drivers
+
+The package provides a **complete scaffolding system** to easily add new WhatsApp providers:
+
+### Quick Start
+
+```bash
+# Generate a new driver scaffold
+php bin/generate-driver.php ProviderName
+
+# This creates:
+# - src/Drivers/ProviderNameDriver.php (driver class)
+# - tests/Unit/ProviderNameDriverTest.php (test file)
+# - Step-by-step integration instructions
+```
+
+### What You Get
+
+- ✅ **Complete driver template** with all required methods
+- ✅ **Pre-configured tests** ready to run
+- ✅ **Step-by-step instructions** for integration
+- ✅ **Best practices** built-in
+- ✅ **Type-safe** implementation
+
+### Example: Adding a New Provider
+
+```bash
+# 1. Generate scaffold
+php bin/generate-driver.php Twilio
+
+# 2. Implement provider-specific logic
+# Edit: src/Drivers/TwilioDriver.php
+
+# 3. Run tests
+php vendor/bin/pest tests/Unit/TwilioDriverTest.php
+
+# 4. Use your driver
+$manager->driver('twilio')->send('+1234567890', $message);
+```
+
+### Documentation
+
+- 📖 [Complete Driver Development Guide](docs/ADDING_NEW_DRIVER.md)
+- ✅ [Driver Development Checklist](docs/DRIVER_CHECKLIST.md)
+- 🔧 [Driver Generator Tool](bin/generate-driver.php)
+
+---
 
 ## 🤝 Contributing
 
